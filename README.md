@@ -103,5 +103,5 @@ Semua data disimpan di localStorage browser dengan key:
 - Aplikasi ini menggunakan localStorage, jadi data bertahan lintas sesi browser
 - Untuk menghapus semua data, bersihkan localStorage browser atau gunakan fungsi logout
 - Setiap instance browser memiliki data localStorage sendiri
-- UI mengikuti tema minimalis hijau-putih seperti WhatsApp
+- The UI follows a minimalist WhatsApp-inspired green and white theme
 
