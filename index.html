@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ChatApp</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+    // =====================
+    // Global State
+    // =====================
+
+    let currentUser = null;
+    let currentChatTarget = null;
+
+    // =====================
+    // Storage Keys
+    // =====================
+
+    const STORAGE_KEYS = {
+      USERS: 'chatapp_users',
+      MESSAGES: 'chatapp_messages',
+      GROUPS: 'chatapp_groups',
+      CURRENT_USER: 'chatapp_currentUser'
+    };
+
+    // =====================
+    // Utility Functions
+    // =====================
+
+    function getFromStorage(key) {
+      const data = localStorage.getItem(key);
+      return data ? JSON.parse(data) : [];
+    }
+
+    function saveToStorage(key, data) {
+      localStorage.setItem(key, JSON.stringify(data));
+    }
+
+    function generateId() {
+      return Date.now().toString(36) + Math.random().toString(36).substr(2);
+    }
+
+    function formatTimestamp(timestamp) {
+      const date = new Date(timestamp);
+      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    // =====================
+    // User Functions
+    // =====================
+
+    function getUsers() {
+      return getFromStorage(STORAGE_KEYS.USERS);
+    }
+
+    function addUser(username) {
+      const users = getUsers();
+      const existingUser = users.find(u => u.username === username);
+      if (!existingUser) {
+        users.push({ username: username, createdAt: new Date().toISOString() });
+        saveToStorage(STORAGE_KEYS.USERS, users);
+      }
+    }
+
+    function getCurrentUser() {
+      return localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+    }
+
+    function setCurrentUser(username) {
+      localStorage.setItem(STORAGE_KEYS.CURRENT_USER, username);
+      currentUser = username;
+    }
+
+    function logout() {
+      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+      currentUser = null;
+      currentChatTarget = null;
+    }
+
+    // =====================
+    // Message Functions
+    // =====================
+
+    function getMessages() {
+      return getFromStorage(STORAGE_KEYS.MESSAGES);
+    }
+
+    function getPrivateMessages(user1, user2) {
+      const messages = getMessages();
+      return messages.filter(m => 
+        (m.sender === user1 && m.receiver === user2) ||
+        (m.sender === user2 && m.receiver === user1)
+      ).sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    }
+
+    function getGroupMessages(groupId) {
+      const messages = getMessages();
+      return messages.filter(m => m.groupId === groupId)
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    }
+
+    function sendPrivateMessage(sender, receiver, content) {
+      const messages = getMessages();
+      messages.push({
+        id: generateId(),
+        sender: sender,
+        receiver: receiver,
+        content: content,
+        timestamp: new Date().toISOString()
+      });
+      saveToStorage(STORAGE_KEYS.MESSAGES, messages);
+    }
+
+    function sendGroupMessage(groupId, sender, content) {
+      const messages = getMessages();
+      messages.push({
+        id: generateId(),
+        sender: sender,
+        groupId: groupId,
+        content: content,
+        timestamp: new Date().toISOString()
+      });
+      saveToStorage(STORAGE_KEYS.MESSAGES, messages);
+    }
+
+    // =====================
+    // Group Functions
+    // =====================
+
+    function getGroups() {
+      return getFromStorage(STORAGE_KEYS.GROUPS);
+    }
+
+    function createGroup(name, members) {
+      if (!currentUser) return null;
+      
+      const groups = getGroups();
+      const newGroup = {
+        id: generateId(),
+        name: name,
+        members: members,
+        createdBy: currentUser,
+        createdAt: new Date().toISOString()
+      };
+      groups.push(newGroup);
+      saveToStorage(STORAGE_KEYS.GROUPS, groups);
+      return newGroup;
+    }
+
+    function addMemberToGroup(groupId, member) {
+      const groups = getGroups();
+      const group = groups.find(g => g.id === groupId);
+      if (group && !group.members.includes(member)) {
+        group.members.push(member);
+        saveToStorage(STORAGE_KEYS.GROUPS, groups);
+        return true;
+      }
+      return false;
+    }
+
+    function removeMemberFromGroup(groupId, member) {
+      const groups = getGroups();
+      const group = groups.find(g => g.id === groupId);
+      if (group) {
+        group.members = group.members.filter(m => m !== member);
+        saveToStorage(STORAGE_KEYS.GROUPS, groups);
+        return true;
+      }
+      return false;
+    }
+
+    function getGroupById(groupId) {
+      return getGroups().find(g => g.id === groupId);
+    }
+
+    // =====================
+    // UI Functions
+    // =====================
+
+    function showLoginScreen() {
+      const app = document.getElementById('app');
+      app.innerHTML = `
+        <div class="login-container">
+          <div class="login-box">
+            <h1>ChatApp</h1>
+            <input type="text" id="username-input" placeholder="Enter username" />
+            <button id="login-btn">Login</button>
+          </div>
+        </div>
+      `;
+      
+      document.getElementById('login-btn').addEventListener('click', handleLogin);
+      document.getElementById('username-input').addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') handleLogin();
+      });
+    }
+
+    function handleLogin() {
+      const input = document.getElementById('username-input');
+      const username = input.value.trim();
+      
+      if (username) {
+        addUser(username);
+        setCurrentUser(username);
+        showMainApp();
+      } else {
+        alert('Please enter a username');
+      }
+    }
+
+    function showMainApp() {
+      const app = document.getElementById('app');
+      app.innerHTML = `
+        <div class="main-container">
+          <div class="header">
+            <h1>ChatApp</h1>
+            <span id="current-user-info"></span>
+          </div>
+          <div class="content">
+            <div class="sidebar">
+              <div class="sidebar-section">
+                <h3>Users</h3>
+                <div id="user-list"></div>
+              </div>
+              <div class="sidebar-section">
+                <h3>Groups</h3>
+                <button id="create-group-btn" class="btn-secondary">Create Group</button>
+                <div id="group-list"></div>
+              </div>
+              <div class="sidebar-section">
+                <button id="logout-btn" class="btn-danger">Logout</button>
+              </div>
+            </div>
+            <div class="chat-area">
+              <div id="chat-header"></div>
+              <div id="messages-container"></div>
+              <div id="message-input-area">
+                <input type="text" id="message-input" placeholder="Type a message" />
+                <button id="send-btn">Send</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      
+      document.getElementById('create-group-btn').addEventListener('click', showCreateGroupModal);
+      document.getElementById('logout-btn').addEventListener('click', handleLogout);
+      document.getElementById('send-btn').addEventListener('click', handleSendMessage);
+      document.getElementById('message-input').addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') handleSendMessage();
+      });
+      
+      renderSidebar();
+    }
+
+    function handleLogout() {
+      logout();
+      showLoginScreen();
+    }
+
+    function renderSidebar() {
+      renderUserList();
+      renderGroupList();
+      updateCurrentUserInfo();
+    }
+
+    function updateCurrentUserInfo() {
+      const info = document.getElementById('current-user-info');
+      if (info && currentUser) {
+        info.textContent = 'Logged in as: ' + currentUser;
+      }
+    }
+
+    function renderUserList() {
+      const userList = document.getElementById('user-list');
+      const users = getUsers().filter(u => u.username !== currentUser);
+      
+      if (users.length === 0) {
+        userList.innerHTML = '<div class="empty-list">No other users</div>';
+        return;
+      }
+      
+      userList.innerHTML = users.map(user => `
+        <div class="sidebar-item ${currentChatTarget && currentChatTarget.type === 'user' && currentChatTarget.id === user.username ? 'active' : ''}" 
+             data-username="${user.username}">
+          <span class="user-icon">👤</span>
+          <span>${user.username}</span>
+        </div>
+      `).join('');
+      
+      // Add click handlers
+      userList.querySelectorAll('.sidebar-item').forEach(function(item) {
+        item.addEventListener('click', function() {
+          const username = item.getAttribute('data-username');
+          selectUserChat(username);
+        });
+      });
+    }
+
+    function renderGroupList() {
+      const groupList = document.getElementById('group-list');
+      const groups = getGroups();
+      
+      if (groups.length === 0) {
+        groupList.innerHTML = '<div class="empty-list">No groups</div>';
+        return;
+      }
+      
+      groupList.innerHTML = groups.map(group => `
+        <div class="sidebar-item ${currentChatTarget && currentChatTarget.type === 'group' && currentChatTarget.id === group.id ? 'active' : ''}" 
+             data-group-id="${group.id}">
+          <span class="group-icon">👥</span>
+          <span>${group.name}</span>
+        </div>
+      `).join('');
+      
+      // Add click handlers
+      groupList.querySelectorAll('.sidebar-item').forEach(function(item) {
+        item.addEventListener('click', function() {
+          const groupId = item.getAttribute('data-group-id');
+          selectGroupChat(groupId);
+        });
+      });
+    }
+
+    function selectUserChat(username) {
+      currentChatTarget = { type: 'user', id: username };
+      renderSidebar();
+      renderChat();
+    }
+
+    function selectGroupChat(groupId) {
+      currentChatTarget = { type: 'group', id: groupId };
+      renderSidebar();
+      renderChat();
+    }
+
+    function renderChat() {
+      const chatHeader = document.getElementById('chat-header');
+      const messagesContainer = document.getElementById('messages-container');
+      
+      if (!currentChatTarget) {
+        chatHeader.innerHTML = '<div class="chat-info">Select a user or group to start chatting</div>';
+        messagesContainer.innerHTML = '';
+        return;
+      }
+      
+      if (currentChatTarget.type === 'user') {
+        chatHeader.innerHTML = '<div class="chat-info">Chatting with: ' + currentChatTarget.id + '</div>';
+        const messages = getPrivateMessages(currentUser, currentChatTarget.id);
+        renderMessages(messages, 'user');
+      } else {
+        const group = getGroupById(currentChatTarget.id);
+        chatHeader.innerHTML = `
+          <div class="chat-info">
+            <span>Group: ${group.name}</span>
+            <button id="manage-members-btn" class="btn-small">Manage Members</button>
+          </div>
+        `;
+        document.getElementById('manage-members-btn').addEventListener('click', showManageMembersModal);
+        const messages = getGroupMessages(currentChatTarget.id);
+        renderMessages(messages, 'group');
+      }
+    }
+
+    function renderMessages(messages, chatType) {
+      const container = document.getElementById('messages-container');
+      
+      if (messages.length === 0) {
+        container.innerHTML = '<div class="no-messages">No messages yet</div>';
+        return;
+      }
+      
+      container.innerHTML = messages.map(function(msg) {
+        const isSent = msg.sender === currentUser;
+        const senderName = msg.sender;
+        const time = formatTimestamp(msg.timestamp);
+        
+        return `
+          <div class="message ${isSent ? 'sent' : 'received'}">
+            ${!isSent ? '<div class="message-sender">' + senderName + '</div>' : ''}
+            <div class="message-content">${escapeHtml(msg.content)}</div>
+            <div class="message-time">${time}</div>
+          </div>
+        `;
+      }).join('');
+      
+      // Scroll to bottom
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function handleSendMessage() {
+      const input = document.getElementById('message-input');
+      const content = input.value.trim();
+      
+      if (!content || !currentChatTarget || !currentUser) return;
+      
+      if (currentChatTarget.type === 'user') {
+        sendPrivateMessage(currentUser, currentChatTarget.id, content);
+      } else {
+        sendGroupMessage(currentChatTarget.id, currentUser, content);
+      }
+      
+      input.value = '';
+      renderChat();
+    }
+
+    // =====================
+    // Modal Functions
+    // =====================
+
+    function showCreateGroupModal() {
+      const users = getUsers().filter(u => u.username !== currentUser);
+      
+      const modal = document.createElement('div');
+      modal.className = 'modal';
+      modal.innerHTML = `
+        <div class="modal-content">
+          <h2>Create Group</h2>
+          <div class="form-group">
+            <label>Group Name:</label>
+            <input type="text" id="group-name-input" placeholder="Enter group name" />
+          </div>
+          <div class="form-group">
+            <label>Select Members:</label>
+            <div id="member-selection">
+              ${users.map(u => `
+                <label class="checkbox-label">
+                  <input type="checkbox" value="${u.username}" />
+                  ${u.username}
+                </label>
+              `).join('')}
+            </div>
+          </div>
+          <div class="modal-buttons">
+            <button id="create-group-submit" class="btn-primary">Create</button>
+            <button id="create-group-cancel" class="btn-secondary">Cancel</button>
+          </div>
+        </div>
+      `;
+      
+      document.body.appendChild(modal);
+      
+      document.getElementById('create-group-cancel').addEventListener('click', function() {
+        modal.remove();
+      });
+      
+      document.getElementById('create-group-submit').addEventListener('click', function() {
+        const nameInput = document.getElementById('group-name-input');
+        const name = nameInput.value.trim();
+        const checkboxes = modal.querySelectorAll('#member-selection input:checked');
+        const members = Array.from(checkboxes).map(function(cb) { return cb.value; });
+        
+        if (name && members.length > 0) {
+          const group = createGroup(name, members);
+          if (group) {
+            modal.remove();
+            renderSidebar();
+            selectGroupChat(group.id);
+          }
+        } else {
+          alert('Please enter group name and select at least one member');
+        }
+      });
+    }
+
+    function showManageMembersModal() {
+      if (!currentChatTarget || currentChatTarget.type !== 'group') return;
+      
+      const group = getGroupById(currentChatTarget.id);
+      if (!group) return;
+      
+      const allUsers = getUsers().filter(u => u.username !== currentUser);
+      const nonMembers = allUsers.filter(u => !group.members.includes(u.username));
+      
+      const modal = document.createElement('div');
+      modal.className = 'modal';
+      modal.innerHTML = `
+        <div class="modal-content">
+          <h2>Manage Members: ${group.name}</h2>
+          <div class="form-group">
+            <label>Current Members:</label>
+            <div id="current-members">
+              ${group.members.map(m => `
+                <div class="member-item">
+                  <span>${m}</span>
+                  <button class="btn-danger btn-small remove-member" data-member="${m}">Remove</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Add Members:</label>
+            <div id="add-members">
+              ${nonMembers.length > 0 ? nonMembers.map(u => `
+                <label class="checkbox-label">
+                  <input type="checkbox" value="${u.username}" />
+                  ${u.username}
+                </label>
+              `).join('') : '<div class="empty-list">No users to add</div>'}
+            </div>
+          </div>
+          <div class="modal-buttons">
+            <button id="add-members-submit" class="btn-primary">Add Selected</button>
+            <button id="manage-members-cancel" class="btn-secondary">Close</button>
+          </div>
+        </div>
+      `;
+      
+      document.body.appendChild(modal);
+      
+      // Remove member handlers
+      modal.querySelectorAll('.remove-member').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          const member = btn.getAttribute('data-member');
+          removeMemberFromGroup(group.id, member);
+          modal.remove();
+          showManageMembersModal();
+        });
+      });
+      
+      document.getElementById('manage-members-cancel').addEventListener('click', function() {
+        modal.remove();
+      });
+      
+      document.getElementById('add-members-submit').addEventListener('click', function() {
+        const checkboxes = modal.querySelectorAll('#add-members input:checked');
+        const membersToAdd = Array.from(checkboxes).map(function(cb) { return cb.value; });
+        
+        if (membersToAdd.length > 0) {
+          membersToAdd.forEach(function(m) { addMemberToGroup(group.id, m); });
+          modal.remove();
+          renderChat();
+        } else {
+          alert('Please select at least one member to add');
+        }
+      });
+    }
+
+    // =====================
+    // Initialize App
+    // =====================
+
+    function init() {
+      currentUser = getCurrentUser();
+      
+      if (currentUser) {
+        showMainApp();
+      } else {
+        showLoginScreen();
+      }
+    }
+
+    // Start the app
+    document.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
+
